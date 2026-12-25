@@ -42,7 +42,7 @@ const APPOINTMENT_SELECT = `
   SELECT a.id, a.baslangic, a.bitis, a.status, a."notu",
          s.id AS "stylistId", ku.ad AS "kuaforAd", ku.soyad AS "kuaforSoyad",
          d.ad AS "dukkanAd", i.ad AS "isletmeAd",
-         sv.id AS "serviceId", sv.ad AS hizmet, sv.fiyat::float8 AS fiyat,
+         sv.id AS "serviceId", sv.ad AS hizmet, sv.fiyat,
          cu.ad AS "musteriAd", cu.soyad AS "musteriSoyad", cu.telefon AS "musteriTelefon",
          (SELECT r.puan FROM "Review" r WHERE r."appointmentId" = a.id) AS puan
   FROM "Appointment" a
@@ -72,13 +72,13 @@ export class AppointmentsService {
   // Kuaför ve hizmet müşteriye açık mı: işletme, dükkan ve kuaför aktif; hizmet aktif.
   // lock=true ise kuaför satırı kilitlenir; eşzamanlı rezervasyonlar sıraya girer.
   private async bookableOffer(sql: Sql, stylistId: number, serviceId: number, lock: boolean) {
+    if (lock) await sql(`SELECT id FROM "Stylist" WHERE id = $1 FOR UPDATE`, [stylistId]);
     const r = await sql(
       `SELECT s."slotDakika", sv."sureDk"
        FROM ${VISIBLE_STYLIST_FROM}
        JOIN "Service" sv ON sv."stylistId" = s.id
        WHERE s.id = $1 AND ${VISIBLE_STYLIST_WHERE}
-         AND sv.id = $2 AND sv.aktif AND sv."deletedAt" IS NULL
-       ${lock ? 'FOR UPDATE OF s' : ''}`,
+         AND sv.id = $2 AND sv.aktif AND sv."deletedAt" IS NULL`,
       [stylistId, serviceId],
     );
     if (!r.rows[0]) {
@@ -153,12 +153,12 @@ export class AppointmentsService {
       await validateBooking(sql, current.stylistId, startMs, offer.sureDk, offer.slotDakika, id);
 
       const endMs = startMs + offer.sureDk * MIN_MS;
-      const r = await sql(
+      await sql(
         `UPDATE "Appointment" SET baslangic = $2, bitis = $3, status = 'BEKLIYOR', "updatedAt" = now()
-         WHERE id = $1 RETURNING id, baslangic, bitis, status`,
+         WHERE id = $1`,
         [id, new Date(startMs), new Date(endMs)],
       );
-      return r.rows[0];
+      return { id, baslangic: new Date(startMs), bitis: new Date(endMs), status: 'BEKLIYOR' };
     });
   }
 
@@ -166,12 +166,12 @@ export class AppointmentsService {
     const current = await this.findOwnActive(customerId, id);
     this.assertCustomerWindow(new Date(current.baslangic).getTime());
 
-    const r = await this.db.query(
+    await this.db.query(
       `UPDATE "Appointment" SET status = 'IPTAL', "iptalEdenId" = $2, "updatedAt" = now()
-       WHERE id = $1 RETURNING id, status`,
+       WHERE id = $1`,
       [id, customerId],
     );
-    return r.rows[0];
+    return { id, status: 'IPTAL' };
   }
 
   async listForCustomer(customerId: number) {
@@ -195,12 +195,12 @@ export class AppointmentsService {
     if (!TRANSITIONS[a.status].includes(status)) {
       throw new BadRequestException(`${a.status} durumundan ${status} durumuna geçilemez`);
     }
-    const r = await this.db.query(
+    await this.db.query(
       `UPDATE "Appointment" SET
          status = $2,
-         "iptalEdenId" = CASE WHEN $2 = 'IPTAL' THEN $3::int ELSE "iptalEdenId" END,
+         "iptalEdenId" = CASE WHEN $2 = 'IPTAL' THEN $3 ELSE "iptalEdenId" END,
          "updatedAt" = now()
-       WHERE id = $1 RETURNING id, status`,
+       WHERE id = $1`,
       [id, status, actor.sub],
     );
 
@@ -209,7 +209,7 @@ export class AppointmentsService {
     if (text) {
       this.notifications.notify(a.customerId, status, `${formatIstanbul(a.baslangic)} – ${text}`, id);
     }
-    return r.rows[0];
+    return { id, status };
   }
 
   async remove(actor: AuthUser, id: number) {
@@ -282,7 +282,7 @@ export class AppointmentsService {
     };
 
     if (f.customerId) add(`a."customerId" = ?`, f.customerId);
-    if (f.stylistIds) add(`a."stylistId" = ANY(?::int[])`, f.stylistIds);
+    if (f.stylistIds) add(`a."stylistId" IN (?)`, f.stylistIds);
     if (f.sahipId) add(`i."sahipId" = ?`, f.sahipId);
     if (f.status) add(`a.status = ?`, f.status);
     if (f.from) add(`a.baslangic >= ?`, new Date(f.from));

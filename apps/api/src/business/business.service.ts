@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
-import { FOREIGN_KEY_VIOLATION, pgCode } from '../common/pg-errors';
+import { FOREIGN_KEY_VIOLATION, dbCode } from '../common/db-errors';
 import { assertDukkanOwnedBy, ownIsletmeId } from '../common/ownership';
 import { Sql } from '../scheduling/scheduling';
 import { CreateShopDto, UpdateShopDto } from './business.dto';
@@ -21,7 +21,7 @@ export class BusinessService {
   async overview(userId: number) {
     const r = await this.db.query(
       `SELECT i.id, i.ad, i.durum, i."odemeGunu", i."onayTarihi",
-              p.kod AS "planKod", p.ad AS "planAd", p."aylikUcret"::float8 AS "aylikUcret",
+              p.kod AS "planKod", p.ad AS "planAd", p."aylikUcret",
               p."maxDukkan", p."maxKuaforDukkan", p."maxHizmetKuafor"
        FROM "Isletme" i JOIN "Plan" p ON p.kod = i."planKod"
        WHERE i."sahipId" = $1`,
@@ -36,7 +36,7 @@ export class BusinessService {
     const r = await this.db.query(
       `SELECT d.id, d.ad, d.adres, d.telefon, d.aktif, d."ilId", d."ilceId",
               il.ad AS "ilAd", ilce.ad AS "ilceAd",
-              (SELECT COUNT(*)::int FROM "Stylist" s
+              (SELECT COUNT(*) FROM "Stylist" s
                 WHERE s."dukkanId" = d.id AND s."deletedAt" IS NULL) AS "kuaforSayisi"
        FROM "Dukkan" d
        JOIN "Il" il ON il.id = d."ilId"
@@ -53,10 +53,11 @@ export class BusinessService {
     try {
       return await this.db.transaction(async (client) => {
         const sql: Sql = (t, p) => client.query(t, p);
+        await sql(`SELECT id FROM "Isletme" WHERE "sahipId" = $1 FOR UPDATE`, [userId]);
         const lock = await sql(
           `SELECT i.id, p."maxDukkan" FROM "Isletme" i
              JOIN "Plan" p ON p.kod = i."planKod"
-           WHERE i."sahipId" = $1 FOR UPDATE OF i`,
+           WHERE i."sahipId" = $1`,
           [userId],
         );
         if (!lock.rows[0]) throw new NotFoundException('İşletme bulunamadı');
@@ -64,7 +65,7 @@ export class BusinessService {
 
         if (maxDukkan !== null) {
           const c = await sql(
-            `SELECT COUNT(*)::int AS n FROM "Dukkan" WHERE "isletmeId" = $1 AND "deletedAt" IS NULL`,
+            `SELECT COUNT(*) AS n FROM "Dukkan" WHERE "isletmeId" = $1 AND "deletedAt" IS NULL`,
             [isletmeId],
           );
           if (c.rows[0].n >= maxDukkan) {
@@ -80,7 +81,7 @@ export class BusinessService {
         return { id: r.rows[0].id };
       });
     } catch (err) {
-      if (pgCode(err) === FOREIGN_KEY_VIOLATION) {
+      if (dbCode(err) === FOREIGN_KEY_VIOLATION) {
         throw new BadRequestException('Seçilen il veya ilçe geçersiz');
       }
       throw err;
@@ -93,7 +94,7 @@ export class BusinessService {
       throw new BadRequestException('İl ve ilçe birlikte gönderilmeli');
     }
     try {
-      const r = await this.db.query(
+      await this.db.query(
         `UPDATE "Dukkan" SET
            ad = COALESCE($2, ad),
            "ilId" = COALESCE($3, "ilId"),
@@ -102,8 +103,7 @@ export class BusinessService {
            telefon = COALESCE($6, telefon),
            aktif = COALESCE($7, aktif),
            "updatedAt" = now()
-         WHERE id = $1
-         RETURNING id, ad, "ilId", "ilceId", adres, telefon, aktif`,
+         WHERE id = $1`,
         [
           id,
           dto.ad ?? null,
@@ -114,9 +114,13 @@ export class BusinessService {
           dto.aktif ?? null,
         ],
       );
+      const r = await this.db.query(
+        `SELECT id, ad, "ilId", "ilceId", adres, telefon, aktif FROM "Dukkan" WHERE id = $1`,
+        [id],
+      );
       return r.rows[0];
     } catch (err) {
-      if (pgCode(err) === FOREIGN_KEY_VIOLATION) {
+      if (dbCode(err) === FOREIGN_KEY_VIOLATION) {
         throw new BadRequestException('Seçilen il veya ilçe geçersiz');
       }
       throw err;
@@ -127,7 +131,7 @@ export class BusinessService {
   async removeShop(userId: number, id: number) {
     await assertDukkanOwnedBy(this.sql, id, userId);
     const n = await this.db.query(
-      `SELECT COUNT(*)::int AS n FROM "Stylist" WHERE "dukkanId" = $1 AND "deletedAt" IS NULL`,
+      `SELECT COUNT(*) AS n FROM "Stylist" WHERE "dukkanId" = $1 AND "deletedAt" IS NULL`,
       [id],
     );
     if (n.rows[0].n > 0) {

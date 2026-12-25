@@ -1,0 +1,6 @@
+# Yerel notlar
+phone_connect.md
+
+# Yükleme paketi (node deploy/paketle.mjs ile üretilir)
+deploy/cikti/
+deploy/ortam-degiskenleri.txt

@@ -12,7 +12,7 @@ export class PlansController {
   async list() {
     const r = await this.db.query(
       `SELECT kod, ad, siralama, "maxDukkan", "maxKuaforDukkan", "maxHizmetKuafor",
-              "aylikUcret"::float8 AS "aylikUcret"
+              "aylikUcret"
        FROM "Plan" ORDER BY siralama`,
     );
     return r.rows;

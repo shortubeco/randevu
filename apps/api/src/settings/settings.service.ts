@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { audit } from '../common/audit';
+import { fromJson } from '../common/json';
 import { DatabaseService } from '../database/database.service';
+import { Sql } from '../scheduling/scheduling';
 import { UpdateHavaleDto } from './settings.dto';
 
 export interface HavaleAyar {
@@ -15,10 +17,10 @@ export class SettingsService {
 
   // Havale bilgisi tanımlı değilse null döner.
   async getHavale(): Promise<HavaleAyar | null> {
-    const r = await this.db.query<{ deger: HavaleAyar }>(
+    const r = await this.db.query<{ deger: string }>(
       `SELECT deger FROM "Ayar" WHERE anahtar = 'havale'`,
     );
-    return r.rows[0]?.deger ?? null;
+    return fromJson<HavaleAyar>(r.rows[0]?.deger);
   }
 
   // Güncelleme denetim kaydına yazılır (önceki ve yeni değer).
@@ -29,14 +31,14 @@ export class SettingsService {
       iban: dto.iban.replace(/\s+/g, '').toUpperCase(),
     };
     return this.db.transaction(async (client) => {
-      const sql = (t: string, p?: unknown[]) => client.query(t, p);
+      const sql: Sql = (t, p) => client.query(t, p);
       const eski = await sql(`SELECT deger FROM "Ayar" WHERE anahtar = 'havale' FOR UPDATE`);
       await sql(
         `INSERT INTO "Ayar" (anahtar, deger, "updatedAt") VALUES ('havale', $1, now())
-         ON CONFLICT (anahtar) DO UPDATE SET deger = EXCLUDED.deger, "updatedAt" = now()`,
-        [yeni],
+         ON DUPLICATE KEY UPDATE deger = VALUES(deger), "updatedAt" = now()`,
+        [JSON.stringify(yeni)],
       );
-      await audit(sql, adminId, 'AYAR_HAVALE', 'Ayar', 'havale', eski.rows[0]?.deger ?? null, yeni);
+      await audit(sql, adminId, 'AYAR_HAVALE', 'Ayar', 'havale', fromJson<HavaleAyar>(eski.rows[0]?.deger), yeni);
       return yeni;
     });
   }

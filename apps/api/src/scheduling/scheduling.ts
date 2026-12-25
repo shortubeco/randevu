@@ -107,7 +107,7 @@ export async function busyIntervals(
   const apts = await sql(
     `SELECT baslangic, bitis FROM "Appointment"
      WHERE "stylistId" = $1 AND "deletedAt" IS NULL
-       AND status::text = ANY($4::text[])
+       AND status IN ($4)
        AND baslangic < $3 AND bitis > $2 AND id <> $5`,
     [stylistId, new Date(from), new Date(to), ACTIVE_STATUSES, excludeAppointmentId],
   );
@@ -149,7 +149,7 @@ export async function validateBooking(
 // Kuaförün verilen aralıkta onaylı veya bekleyen randevu sayısı (izin çakışması için).
 export async function countActiveOverlapping(sql: Sql, stylistId: number, from: Date, to: Date): Promise<number> {
   const r = await sql(
-    `SELECT COUNT(*)::int AS n FROM "Appointment"
+    `SELECT COUNT(*) AS n FROM "Appointment"
      WHERE "stylistId" = $1 AND "deletedAt" IS NULL
        AND status IN ('BEKLIYOR', 'ONAYLANDI')
        AND baslangic < $3 AND bitis > $2`,
@@ -161,7 +161,7 @@ export async function countActiveOverlapping(sql: Sql, stylistId: number, from: 
 // Kuaförün ileri tarihli onaylı veya bekleyen randevu sayısı (pasifleştirme ve silme için).
 export async function countUpcomingActive(sql: Sql, stylistId: number): Promise<number> {
   const r = await sql(
-    `SELECT COUNT(*)::int AS n FROM "Appointment"
+    `SELECT COUNT(*) AS n FROM "Appointment"
      WHERE "stylistId" = $1 AND "deletedAt" IS NULL
        AND status IN ('BEKLIYOR', 'ONAYLANDI') AND baslangic > now()`,
     [stylistId],

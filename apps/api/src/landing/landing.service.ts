@@ -116,11 +116,11 @@ export class LandingService {
   private async reviews(): Promise<LandingReview[]> {
     const r = await this.db.query<ReviewRow>(
       `SELECT * FROM (
-         SELECT DISTINCT ON (s.id)
-                rv.id, rv.puan, TRIM(rv.yorum) AS yorum, rv."createdAt",
+         SELECT rv.id, rv.puan, TRIM(rv.yorum) AS yorum, rv."createdAt",
                 m.ad AS "musteriAd", m.soyad AS "musteriSoyad",
                 u.ad AS "kuaforAd", u.soyad AS "kuaforSoyad",
-                i.ad AS "isletmeAd", ilce.ad AS "ilceAd"
+                i.ad AS "isletmeAd", ilce.ad AS "ilceAd",
+                ROW_NUMBER() OVER (PARTITION BY s.id ORDER BY rv."createdAt" DESC, rv.id DESC) AS sira
          FROM "Review" rv
            JOIN "User" m ON m.id = rv."userId"
            JOIN "Stylist" s ON s.id = rv."stylistId"
@@ -131,9 +131,9 @@ export class LandingService {
          WHERE ${VISIBLE_STYLIST_WHERE}
            AND m."deletedAt" IS NULL
            AND rv.puan >= ${MIN_REVIEW_SCORE}
-           AND LENGTH(TRIM(COALESCE(rv.yorum, ''))) >= ${MIN_REVIEW_LENGTH}
-         ORDER BY s.id, rv."createdAt" DESC, rv.id DESC
+           AND CHAR_LENGTH(TRIM(COALESCE(rv.yorum, ''))) >= ${MIN_REVIEW_LENGTH}
        ) x
+       WHERE x.sira = 1
        ORDER BY x."createdAt" DESC, x.id DESC
        LIMIT ${REVIEW_CANDIDATES}`,
     );
@@ -165,8 +165,8 @@ export class LandingService {
       `SELECT s.id, u.ad, u.soyad, s."photoUrl", s.bio,
               d.ad AS "dukkanAd", i.ad AS "isletmeAd",
               il.id AS "ilId", il.ad AS "ilAd", ilce.ad AS "ilceAd",
-              ROUND(AVG(rv.puan), 1)::float8 AS ortalama,
-              COUNT(rv.id)::int AS adet
+              ROUND(AVG(rv.puan), 1) AS ortalama,
+              COUNT(rv.id) AS adet
        FROM "Review" rv
          JOIN "Stylist" s ON s.id = rv."stylistId"
          JOIN "User" u ON u.id = s."userId"
@@ -177,7 +177,7 @@ export class LandingService {
        WHERE ${VISIBLE_STYLIST_WHERE}
        GROUP BY s.id, u.ad, u.soyad, s."photoUrl", s.bio, d.ad, i.ad, il.id, il.ad, ilce.ad
        HAVING COUNT(rv.id) >= ${MIN_REVIEWS}
-       ORDER BY ortalama DESC, adet DESC, u.ad
+       ORDER BY ortalama DESC, adet DESC, u.ad, s.id
        LIMIT 500`,
     );
     return r.rows;
@@ -186,12 +186,12 @@ export class LandingService {
   private async stats() {
     const r = await this.db.query<{ isletme: number; kuafor: number; degerlendirme: number }>(
       `SELECT
-         (SELECT COUNT(*)::int FROM "Isletme" WHERE durum = 'AKTIF') AS isletme,
-         (SELECT COUNT(*)::int FROM "Stylist" s
+         (SELECT COUNT(*) FROM "Isletme" WHERE durum = 'AKTIF') AS isletme,
+         (SELECT COUNT(*) FROM "Stylist" s
             JOIN "Dukkan" d ON d.id = s."dukkanId"
             JOIN "Isletme" i ON i.id = d."isletmeId"
            WHERE ${VISIBLE_STYLIST_WHERE}) AS kuafor,
-         (SELECT COUNT(*)::int FROM "Review") AS degerlendirme`,
+         (SELECT COUNT(*) FROM "Review") AS degerlendirme`,
     );
     return r.rows[0];
   }

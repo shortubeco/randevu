@@ -1,2 +1,2 @@
-// Üretim API adresi. Geliştirmede de aynı canlı API kullanılır (yerelde veritabanı yok).
-export const API_URL = 'https://api.sozcutvcanli.com/api/v1';
+// Üretim API adresi (web paneliyle aynı alan adı).
+export const API_URL = 'https://randevu.hakanegne.xyz/api/v1';

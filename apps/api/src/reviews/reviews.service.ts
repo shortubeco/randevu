@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
-import { pgCode, UNIQUE_VIOLATION } from '../common/pg-errors';
+import { dbCode, UNIQUE_VIOLATION } from '../common/db-errors';
 import { CreateReviewDto } from './reviews.dto';
 
 @Injectable()
@@ -27,7 +27,7 @@ export class ReviewsService {
       );
       return ins.rows[0];
     } catch (err) {
-      if (pgCode(err) === UNIQUE_VIOLATION) {
+      if (dbCode(err) === UNIQUE_VIOLATION) {
         throw new ConflictException('Bu randevu zaten değerlendirildi');
       }
       throw err;
@@ -38,7 +38,7 @@ export class ReviewsService {
   async forStylist(stylistId: number) {
     const [stats, rows] = await Promise.all([
       this.db.query<{ adet: number; ortalama: number | null }>(
-        `SELECT COUNT(*)::int AS adet, ROUND(AVG(r.puan), 1)::float8 AS ortalama
+        `SELECT COUNT(*) AS adet, ROUND(AVG(r.puan), 1) AS ortalama
          FROM "Review" r WHERE r."stylistId" = $1`,
         [stylistId],
       ),
@@ -47,7 +47,7 @@ export class ReviewsService {
          FROM "Review" r
          JOIN "User" u ON u.id = r."userId"
          WHERE r."stylistId" = $1
-         ORDER BY r."createdAt" DESC
+         ORDER BY r."createdAt" DESC, r.id DESC
          LIMIT 100`,
         [stylistId],
       ),

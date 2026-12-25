@@ -1,4 +1,4 @@
-// Geliştirmede Vite proxy'si /api'yi yönlendirir. Üretimde VITE_API_URL tam adres olmalı.
+// Panel ve API aynı alan adındadır; geliştirmede Vite proxy'si /api'yi yönlendirir.
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? '/api/v1';
 const RT_KEY = 'rt';
 

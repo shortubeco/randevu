@@ -1,7 +1,7 @@
 -- =====================================================================
 -- Landing sayfası için test değerlendirmeleri (canlıya import edilecek)
 --
--- Ön koşul: saas-reset.sql, saas-schema.sql ve saas-test-data.sql çalıştırılmış olmalı.
+-- Ön koşul: saas-reset.sql, saas-schema.sql, saas-il-ilce.sql ve saas-test-data.sql çalıştırılmış olmalı.
 -- Her değerlendirme, tamamlanmış bir randevuya bağlanır (şema gereği).
 -- Geçmiş tarihli (Eylül 2026) randevular, hepsi TAMAMLANDI.
 --
@@ -13,41 +13,45 @@
 --   Ece   (Ankara, Silver)    3 değerlendirme, ort. 4,33
 --   Murat (İzmir, Ücretsiz)   3 değerlendirme, ort. 3,67
 --
--- Tüm kayıtlar elle verilen id ile eklenir; sonunda sequence'lar hizalanır.
--- Hata olursa hiçbir şey kaydedilmez (BEGIN/COMMIT).
+-- Tüm kayıtlar elle verilen id ile eklenir.
+-- Hata olursa hiçbir şey kaydedilmez (START TRANSACTION/COMMIT).
 -- =====================================================================
 
-BEGIN;
+SET NAMES utf8mb4;
+SET time_zone = '+00:00';
+
+-- Saatler UTC'dir (İstanbul saati - 3).
+START TRANSACTION;
 
 -- ---------- Tamamlanmış geçmiş randevular (id 11-28) ----------
-INSERT INTO "Appointment" ("id", "customerId", "stylistId", "serviceId", "baslangic", "bitis", "status", "updatedAt") VALUES
+INSERT INTO `Appointment` (`id`, `customerId`, `stylistId`, `serviceId`, `baslangic`, `bitis`, `status`, `updatedAt`) VALUES
   -- Selin (kuaför 1, hizmet 1: Saç kesim 45 dk)
-  (11, 15, 1, 1,  '2026-09-05 10:00+03', '2026-09-05 10:45+03', 'TAMAMLANDI', now()),
-  (12, 16, 1, 1,  '2026-09-12 11:00+03', '2026-09-12 11:45+03', 'TAMAMLANDI', now()),
+  (11, 15, 1, 1,  '2026-09-05 07:00', '2026-09-05 07:45', 'TAMAMLANDI', now()),
+  (12, 16, 1, 1,  '2026-09-12 08:00', '2026-09-12 08:45', 'TAMAMLANDI', now()),
   -- Burak (kuaför 2, hizmet 4: Sakal tıraşı 20 dk)
-  (13, 14, 2, 4,  '2026-09-08 15:00+03', '2026-09-08 15:20+03', 'TAMAMLANDI', now()),
-  (14, 15, 2, 4,  '2026-09-15 15:00+03', '2026-09-15 15:20+03', 'TAMAMLANDI', now()),
-  (15, 17, 2, 4,  '2026-09-22 16:00+03', '2026-09-22 16:20+03', 'TAMAMLANDI', now()),
+  (13, 14, 2, 4,  '2026-09-08 12:00', '2026-09-08 12:20', 'TAMAMLANDI', now()),
+  (14, 15, 2, 4,  '2026-09-15 12:00', '2026-09-15 12:20', 'TAMAMLANDI', now()),
+  (15, 17, 2, 4,  '2026-09-22 13:00', '2026-09-22 13:20', 'TAMAMLANDI', now()),
   -- Deniz (kuaför 3, hizmet 8: Saç kesim 40 dk)
-  (16, 14, 3, 8,  '2026-09-10 13:00+03', '2026-09-10 13:40+03', 'TAMAMLANDI', now()),
-  (17, 16, 3, 8,  '2026-09-17 13:00+03', '2026-09-17 13:40+03', 'TAMAMLANDI', now()),
-  (18, 15, 3, 8,  '2026-09-24 14:00+03', '2026-09-24 14:40+03', 'TAMAMLANDI', now()),
-  (19, 17, 3, 8,  '2026-10-01 14:00+03', '2026-10-01 14:40+03', 'TAMAMLANDI', now()),
+  (16, 14, 3, 8,  '2026-09-10 10:00', '2026-09-10 10:40', 'TAMAMLANDI', now()),
+  (17, 16, 3, 8,  '2026-09-17 10:00', '2026-09-17 10:40', 'TAMAMLANDI', now()),
+  (18, 15, 3, 8,  '2026-09-24 11:00', '2026-09-24 11:40', 'TAMAMLANDI', now()),
+  (19, 17, 3, 8,  '2026-10-01 11:00', '2026-10-01 11:40', 'TAMAMLANDI', now()),
   -- Can (kuaför 4, hizmet 10: Saç kesim 30 dk)
-  (20, 16, 4, 10, '2026-09-09 11:00+03', '2026-09-09 11:30+03', 'TAMAMLANDI', now()),
-  (21, 17, 4, 10, '2026-09-16 12:00+03', '2026-09-16 12:30+03', 'TAMAMLANDI', now()),
-  (22, 14, 4, 10, '2026-09-23 11:00+03', '2026-09-23 11:30+03', 'TAMAMLANDI', now()),
+  (20, 16, 4, 10, '2026-09-09 08:00', '2026-09-09 08:30', 'TAMAMLANDI', now()),
+  (21, 17, 4, 10, '2026-09-16 09:00', '2026-09-16 09:30', 'TAMAMLANDI', now()),
+  (22, 14, 4, 10, '2026-09-23 08:00', '2026-09-23 08:30', 'TAMAMLANDI', now()),
   -- Ece (kuaför 5, hizmet 12: Saç kesim 30 dk)
-  (23, 15, 5, 12, '2026-09-11 12:00+03', '2026-09-11 12:30+03', 'TAMAMLANDI', now()),
-  (24, 16, 5, 12, '2026-09-18 12:00+03', '2026-09-18 12:30+03', 'TAMAMLANDI', now()),
-  (25, 17, 5, 12, '2026-09-25 13:00+03', '2026-09-25 13:30+03', 'TAMAMLANDI', now()),
+  (23, 15, 5, 12, '2026-09-11 09:00', '2026-09-11 09:30', 'TAMAMLANDI', now()),
+  (24, 16, 5, 12, '2026-09-18 09:00', '2026-09-18 09:30', 'TAMAMLANDI', now()),
+  (25, 17, 5, 12, '2026-09-25 10:00', '2026-09-25 10:30', 'TAMAMLANDI', now()),
   -- Murat (kuaför 6, hizmet 15: Saç kesim 30 dk)
-  (26, 14, 6, 15, '2026-09-14 09:00+03', '2026-09-14 09:30+03', 'TAMAMLANDI', now()),
-  (27, 15, 6, 15, '2026-09-21 09:00+03', '2026-09-21 09:30+03', 'TAMAMLANDI', now()),
-  (28, 16, 6, 15, '2026-09-28 10:00+03', '2026-09-28 10:30+03', 'TAMAMLANDI', now());
+  (26, 14, 6, 15, '2026-09-14 06:00', '2026-09-14 06:30', 'TAMAMLANDI', now()),
+  (27, 15, 6, 15, '2026-09-21 06:00', '2026-09-21 06:30', 'TAMAMLANDI', now()),
+  (28, 16, 6, 15, '2026-09-28 07:00', '2026-09-28 07:30', 'TAMAMLANDI', now());
 
 -- ---------- Değerlendirmeler (id 3-20; 1-2 test verisinde zaten var) ----------
-INSERT INTO "Review" ("id", "appointmentId", "userId", "stylistId", "puan", "yorum") VALUES
+INSERT INTO `Review` (`id`, `appointmentId`, `userId`, `stylistId`, `puan`, `yorum`) VALUES
   (3,  11, 15, 1, 5, 'Harika bir kesim, çok ilgililer'),
   (4,  12, 16, 1, 5, 'Çok memnun kaldım'),
   (5,  13, 14, 2, 4, 'Sakal tam istediğim gibi oldu'),
@@ -66,9 +70,5 @@ INSERT INTO "Review" ("id", "appointmentId", "userId", "stylistId", "puan", "yor
   (18, 26, 14, 6, 3, 'Fena değil'),
   (19, 27, 15, 6, 4, 'Memnun kaldım'),
   (20, 28, 16, 6, 4, 'Uygun fiyatlı, iyi bir kesim');
-
--- ---------- Sequence'ları en büyük id'ye hizala ----------
-SELECT setval(pg_get_serial_sequence('"Appointment"', 'id'), (SELECT MAX("id") FROM "Appointment"));
-SELECT setval(pg_get_serial_sequence('"Review"', 'id'), (SELECT MAX("id") FROM "Review"));
 
 COMMIT;

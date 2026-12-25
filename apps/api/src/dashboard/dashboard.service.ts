@@ -44,14 +44,14 @@ export class DashboardService {
     const todayStart = new Date(dayStartMs(todayStr));
     const todayEnd = new Date(todayStart.getTime() + DAY_MS);
 
-    // 1) Son 12 ayın randevu ve ciro serisi
+    // 1) Son 12 ayın randevu ve ciro serisi (kolon UTC; İstanbul ayı için +3 saat)
     const seriesRows = await this.db.query<{ ay: string; toplam: number; tamamlanan: number; ciro: number }>(
-      `SELECT to_char(date_trunc('month', a.baslangic AT TIME ZONE 'Europe/Istanbul'), 'YYYY-MM') AS ay,
-              COUNT(*) FILTER (WHERE a.status <> 'IPTAL')::int AS toplam,
-              COUNT(*) FILTER (WHERE a.status = 'TAMAMLANDI')::int AS tamamlanan,
-              COALESCE(SUM(sv.fiyat) FILTER (WHERE a.status = 'TAMAMLANDI'), 0)::float8 AS ciro
+      `SELECT DATE_FORMAT(a.baslangic + INTERVAL 3 HOUR, '%Y-%m') AS ay,
+              COUNT(CASE WHEN a.status <> 'IPTAL' THEN 1 END) AS toplam,
+              COUNT(CASE WHEN a.status = 'TAMAMLANDI' THEN 1 END) AS tamamlanan,
+              COALESCE(SUM(CASE WHEN a.status = 'TAMAMLANDI' THEN sv.fiyat END), 0) AS ciro
        FROM "Appointment" a JOIN "Service" sv ON sv.id = a."serviceId"
-       WHERE a."deletedAt" IS NULL AND a."stylistId" = ANY($1::int[])
+       WHERE a."deletedAt" IS NULL AND a."stylistId" IN ($1)
          AND a.baslangic >= $2 AND a.baslangic < $3
        GROUP BY ay`,
       [stylistIds, seriesStart, month.to],
@@ -66,9 +66,9 @@ export class DashboardService {
 
     // 2) Bu ayın duruma göre dağılımı
     const statusRows = await this.db.query<{ status: string; adet: number }>(
-      `SELECT status AS status, COUNT(*)::int AS adet
+      `SELECT status, COUNT(*) AS adet
        FROM "Appointment" a
-       WHERE a."deletedAt" IS NULL AND a."stylistId" = ANY($1::int[])
+       WHERE a."deletedAt" IS NULL AND a."stylistId" IN ($1)
          AND a.baslangic >= $2 AND a.baslangic < $3
        GROUP BY status`,
       [stylistIds, month.from, month.to],
@@ -76,10 +76,10 @@ export class DashboardService {
 
     // 3) Bugünkü sayılar ve onay bekleyenler
     const kpiRows = await this.db.query<{ bugun: number; bekleyen: number }>(
-      `SELECT COUNT(*) FILTER (WHERE a.baslangic >= $2 AND a.baslangic < $3 AND a.status <> 'IPTAL')::int AS bugun,
-              COUNT(*) FILTER (WHERE a.status = 'BEKLIYOR' AND a.baslangic >= $4)::int AS bekleyen
+      `SELECT COUNT(CASE WHEN a.baslangic >= $2 AND a.baslangic < $3 AND a.status <> 'IPTAL' THEN 1 END) AS bugun,
+              COUNT(CASE WHEN a.status = 'BEKLIYOR' AND a.baslangic >= $4 THEN 1 END) AS bekleyen
        FROM "Appointment" a
-       WHERE a."deletedAt" IS NULL AND a."stylistId" = ANY($1::int[])`,
+       WHERE a."deletedAt" IS NULL AND a."stylistId" IN ($1)`,
       [stylistIds, todayStart, todayEnd, now],
     );
 
@@ -93,7 +93,7 @@ export class DashboardService {
        JOIN "User" ku ON ku.id = s."userId"
        JOIN "Service" sv ON sv.id = a."serviceId"
        JOIN "User" cu ON cu.id = a."customerId"
-       WHERE a."deletedAt" IS NULL AND a."stylistId" = ANY($1::int[])
+       WHERE a."deletedAt" IS NULL AND a."stylistId" IN ($1)
          AND a.baslangic >= $2 AND a.baslangic < $3
        ORDER BY a.baslangic`,
       [stylistIds, todayStart, todayEnd],
@@ -117,16 +117,16 @@ export class DashboardService {
     if (isOwner) {
       const stylists = await this.db.query(
         `SELECT s.id, u.ad, u.soyad, s.aktif,
-                COUNT(a.id) FILTER (WHERE a.status <> 'IPTAL')::int AS "buAy",
-                COALESCE(SUM(sv.fiyat) FILTER (WHERE a.status = 'TAMAMLANDI'), 0)::float8 AS ciro
+                COUNT(CASE WHEN a.status <> 'IPTAL' THEN a.id END) AS "buAy",
+                COALESCE(SUM(CASE WHEN a.status = 'TAMAMLANDI' THEN sv.fiyat END), 0) AS ciro
          FROM "Stylist" s
          JOIN "User" u ON u.id = s."userId"
          LEFT JOIN "Appointment" a ON a."stylistId" = s.id AND a."deletedAt" IS NULL
            AND a.baslangic >= $2 AND a.baslangic < $3
          LEFT JOIN "Service" sv ON sv.id = a."serviceId"
-         WHERE s.id = ANY($1::int[]) AND s."deletedAt" IS NULL
+         WHERE s.id IN ($1) AND s."deletedAt" IS NULL
          GROUP BY s.id, u.ad, u.soyad, s.aktif
-         ORDER BY "buAy" DESC, u.ad`,
+         ORDER BY "buAy" DESC, u.ad, s.id`,
         [stylistIds, month.from, month.to],
       );
       result.kuaforler = stylists.rows;

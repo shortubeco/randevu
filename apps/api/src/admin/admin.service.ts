@@ -6,7 +6,8 @@ import {
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import { audit } from '../common/audit';
-import { pgCode, UNIQUE_VIOLATION } from '../common/pg-errors';
+import { dbCode, UNIQUE_VIOLATION } from '../common/db-errors';
+import { fromJson } from '../common/json';
 import { istanbulDate, Sql } from '../scheduling/scheduling';
 import { ApproveIsletmeDto } from './admin.dto';
 
@@ -39,9 +40,9 @@ export class AdminService {
   async listBusinesses() {
     const r = await this.db.query(
       `SELECT i.id, i.ad, i.durum, i."odemeGunu", i."onayTarihi", i."planKod",
-              p.ad AS "planAd", p."aylikUcret"::float8 AS "aylikUcret",
+              p.ad AS "planAd", p."aylikUcret",
               u.ad AS "sahipAd", u.soyad AS "sahipSoyad", u.email, u.telefon,
-              (SELECT COUNT(*)::int FROM "Dukkan" d WHERE d."isletmeId" = i.id AND d."deletedAt" IS NULL) AS "dukkanSayisi"
+              (SELECT COUNT(*) FROM "Dukkan" d WHERE d."isletmeId" = i.id AND d."deletedAt" IS NULL) AS "dukkanSayisi"
        FROM "Isletme" i
          JOIN "Plan" p ON p.kod = i."planKod"
          JOIN "User" u ON u.id = i."sahipId"
@@ -53,7 +54,7 @@ export class AdminService {
   async getBusiness(id: number) {
     const r = await this.db.query(
       `SELECT i.id, i.ad, i.durum, i."odemeGunu", i."onayTarihi", i."planKod",
-              p.ad AS "planAd", p."aylikUcret"::float8 AS "aylikUcret",
+              p.ad AS "planAd", p."aylikUcret",
               u.ad AS "sahipAd", u.soyad AS "sahipSoyad", u.email, u.telefon
        FROM "Isletme" i
          JOIN "Plan" p ON p.kod = i."planKod"
@@ -72,7 +73,7 @@ export class AdminService {
       [id],
     );
     const payments = await this.db.query(
-      `SELECT id, "odemeTarihi"::text AS "odemeTarihi", tutar::float8 AS tutar, "onaylandiAt"
+      `SELECT id, "odemeTarihi", tutar, "onaylandiAt"
        FROM "Odeme" WHERE "isletmeId" = $1 ORDER BY "odemeTarihi" DESC`,
       [id],
     );
@@ -83,10 +84,11 @@ export class AdminService {
   async approve(adminId: number, id: number, dto: ApproveIsletmeDto) {
     return this.db.transaction(async (client) => {
       const sql: Sql = (t, p) => client.query(t, p);
+      await sql(`SELECT id FROM "Isletme" WHERE id = $1 FOR UPDATE`, [id]);
       const r = await sql(
-        `SELECT i.durum, i."planKod", p."aylikUcret"::float8 AS "aylikUcret"
+        `SELECT i.durum, i."planKod", p."aylikUcret"
          FROM "Isletme" i JOIN "Plan" p ON p.kod = i."planKod"
-         WHERE i.id = $1 FOR UPDATE OF i`,
+         WHERE i.id = $1`,
         [id],
       );
       if (!r.rows[0]) throw new NotFoundException('İşletme bulunamadı');
@@ -127,10 +129,11 @@ export class AdminService {
   async setStatus(adminId: number, id: number, durum: 'AKTIF' | 'PASIF') {
     return this.db.transaction(async (client) => {
       const sql: Sql = (t, p) => client.query(t, p);
+      await sql(`SELECT id FROM "Isletme" WHERE id = $1 FOR UPDATE`, [id]);
       const r = await sql(
         `SELECT i.durum, i."odemeGunu", i."planKod", p."aylikUcret"
          FROM "Isletme" i JOIN "Plan" p ON p.kod = i."planKod"
-         WHERE i.id = $1 FOR UPDATE OF i`,
+         WHERE i.id = $1`,
         [id],
       );
       if (!r.rows[0]) throw new NotFoundException('İşletme bulunamadı');
@@ -180,14 +183,14 @@ export class AdminService {
       aylikUcret: number;
     }>(
       `SELECT i.id, i.ad, i.durum, i."odemeGunu", i."onayTarihi", p.ad AS "planAd",
-              p."aylikUcret"::float8 AS "aylikUcret"
+              p."aylikUcret"
        FROM "Isletme" i JOIN "Plan" p ON p.kod = i."planKod"
        WHERE i."odemeGunu" IS NOT NULL AND i.durum <> 'ONAY_BEKLIYOR'
        ORDER BY i.ad`,
     );
 
     const odemeRows = await this.db.query<{ isletmeId: number; odemeTarihi: string; onaylandiAt: Date; tutar: number }>(
-      `SELECT "isletmeId", "odemeTarihi"::text AS "odemeTarihi", "onaylandiAt", tutar::float8 AS tutar
+      `SELECT "isletmeId", "odemeTarihi", "onaylandiAt", tutar
        FROM "Odeme"`,
     );
     const odemeKey = (isletmeId: number, tarih: string) => `${isletmeId}|${tarih}`;
@@ -222,10 +225,11 @@ export class AdminService {
   async recordPayment(adminId: number, isletmeId: number, odemeTarihi: string) {
     return this.db.transaction(async (client) => {
       const sql: Sql = (t, p) => client.query(t, p);
+      await sql(`SELECT id FROM "Isletme" WHERE id = $1 FOR UPDATE`, [isletmeId]);
       const r = await sql(
-        `SELECT i.durum, p."aylikUcret"::float8 AS "aylikUcret"
+        `SELECT i.durum, p."aylikUcret"
          FROM "Isletme" i JOIN "Plan" p ON p.kod = i."planKod"
-         WHERE i.id = $1 FOR UPDATE OF i`,
+         WHERE i.id = $1`,
         [isletmeId],
       );
       if (!r.rows[0]) throw new NotFoundException('İşletme bulunamadı');
@@ -243,14 +247,14 @@ export class AdminService {
     try {
       const r = await sql(
         `INSERT INTO "Odeme" ("isletmeId", "odemeTarihi", tutar, "onaylayanId")
-         VALUES ($1, $2, $3, $4) RETURNING id, "odemeTarihi"::text AS "odemeTarihi", tutar::float8 AS tutar`,
+         VALUES ($1, $2, $3, $4) RETURNING id, "odemeTarihi", tutar`,
         [isletmeId, odemeTarihi, tutar, adminId],
       );
       await audit(sql, adminId, 'ODEME_ONAY', 'Odeme', r.rows[0].id, null,
         { isletmeId, odemeTarihi, tutar });
       return r.rows[0];
     } catch (err) {
-      if (pgCode(err) === UNIQUE_VIOLATION) {
+      if (dbCode(err) === UNIQUE_VIOLATION) {
         throw new ConflictException('Bu ödeme tarihi için kayıt zaten var');
       }
       throw err;
@@ -263,7 +267,7 @@ export class AdminService {
     return this.db.transaction(async (client) => {
       const sql: Sql = (t, p) => client.query(t, p);
       const r = await sql(
-        `SELECT "aylikUcret"::float8 AS "aylikUcret" FROM "Plan" WHERE kod = $1 FOR UPDATE`,
+        `SELECT "aylikUcret" FROM "Plan" WHERE kod = $1 FOR UPDATE`,
         [kod],
       );
       if (!r.rows[0]) throw new NotFoundException('Plan bulunamadı');
@@ -279,9 +283,9 @@ export class AdminService {
       `SELECT a.id, a.islem, a."hedefTablo", a."hedefId", a."oncekiDeger", a."yeniDeger", a."createdAt",
               u.ad AS "adminAd", u.soyad AS "adminSoyad"
        FROM "AdminIslem" a JOIN "User" u ON u.id = a."adminId"
-       ORDER BY a."createdAt" DESC LIMIT $1`,
+       ORDER BY a."createdAt" DESC, a.id DESC LIMIT $1`,
       [limit],
     );
-    return r.rows;
+    return r.rows.map((x) => ({ ...x, oncekiDeger: fromJson(x.oncekiDeger), yeniDeger: fromJson(x.yeniDeger) }));
   }
 }

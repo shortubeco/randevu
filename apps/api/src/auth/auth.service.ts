@@ -8,7 +8,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'crypto';
 import { DatabaseService } from '../database/database.service';
-import { FOREIGN_KEY_VIOLATION, pgCode, UNIQUE_VIOLATION } from '../common/pg-errors';
+import { FOREIGN_KEY_VIOLATION, dbCode, UNIQUE_VIOLATION } from '../common/db-errors';
 import { AccountService, assertIsletmeAktif } from './account.service';
 import { SettingsService } from '../settings/settings.service';
 import { IsletmeKayitDto, LoginDto, RegisterDto } from './auth.dto';
@@ -60,7 +60,7 @@ export class AuthService {
       );
       user = result.rows[0];
     } catch (err) {
-      if (pgCode(err) === UNIQUE_VIOLATION) {
+      if (dbCode(err) === UNIQUE_VIOLATION) {
         throw new ConflictException('Bu e-posta ile kayıtlı bir hesap var');
       }
       throw err;
@@ -107,10 +107,10 @@ export class AuthService {
         };
       });
     } catch (err) {
-      if (pgCode(err) === UNIQUE_VIOLATION) {
+      if (dbCode(err) === UNIQUE_VIOLATION) {
         throw new ConflictException('Bu e-posta ile kayıtlı bir hesap var');
       }
-      if (pgCode(err) === FOREIGN_KEY_VIOLATION) {
+      if (dbCode(err) === FOREIGN_KEY_VIOLATION) {
         throw new BadRequestException('Seçilen il veya ilçe geçersiz');
       }
       throw err;
@@ -212,8 +212,8 @@ export class AuthService {
     const refreshToken = randomBytes(48).toString('base64url');
     await this.db.query(
       `INSERT INTO "RefreshToken" ("userId", "tokenHash", "expiresAt", "createdAt")
-       VALUES ($1, $2, now() + ($3 || ' days')::interval, now())`,
-      [user.id, this.hashToken(refreshToken), String(REFRESH_TOKEN_TTL_DAYS)],
+       VALUES ($1, $2, now() + INTERVAL $3 DAY, now())`,
+      [user.id, this.hashToken(refreshToken), REFRESH_TOKEN_TTL_DAYS],
     );
 
     return {

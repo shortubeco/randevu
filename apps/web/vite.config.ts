@@ -1,17 +1,16 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// Geliştirmede /api istekleri canlı API'ye yönlendirilir (CORS gerekmez).
-// Üretimde VITE_API_URL tam adres olarak verilir ve API tarafında CORS açılmalıdır.
-export default defineConfig({
+// Geliştirmede /api istekleri çalışan API'ye yönlendirilir (varsayılan: yerel API, npm run start:dev).
+// Canlı API ile denemek için API_PROXY ortam değişkenine https://randevu.hakanegne.xyz yazılır.
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
   server: {
     proxy: {
       '/api': {
-        target: 'https://api.sozcutvcanli.com',
+        target: loadEnv(mode, '.', 'API_').API_PROXY ?? 'http://localhost:3000',
         changeOrigin: true,
-        secure: true,
       },
     },
   },
-});
+}));

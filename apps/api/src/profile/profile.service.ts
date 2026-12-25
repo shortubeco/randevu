@@ -8,15 +8,18 @@ export class ProfileService {
   constructor(private readonly db: DatabaseService) {}
 
   async update(userId: number, dto: UpdateProfileDto) {
-    const r = await this.db.query(
+    await this.db.query(
       `UPDATE "User" SET
          ad = COALESCE($2, ad),
          soyad = COALESCE($3, soyad),
          telefon = COALESCE($4, telefon),
          "updatedAt" = now()
-       WHERE id = $1 AND "deletedAt" IS NULL
-       RETURNING id, ad, soyad, telefon, email, rol AS role`,
+       WHERE id = $1 AND "deletedAt" IS NULL`,
       [userId, dto.ad ?? null, dto.soyad ?? null, dto.telefon ?? null],
+    );
+    const r = await this.db.query(
+      `SELECT id, ad, soyad, telefon, email, rol AS role FROM "User" WHERE id = $1 AND "deletedAt" IS NULL`,
+      [userId],
     );
     if (!r.rows[0]) throw new NotFoundException('Kullanıcı bulunamadı');
     return r.rows[0];

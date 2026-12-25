@@ -12,7 +12,7 @@ Monorepo: `apps/api` (NestJS), `apps/web` (web paneli: landing, işletme paneli,
 
 - Stack: Vite + React + TypeScript, Bootstrap 5 (`bootstrap`) + Bootstrap Icons, react-router-dom v6, react-i18next (TR varsayılan, EN), **Redux Toolkit + RTK Query** (`@reduxjs/toolkit`, `react-redux`). Tailwind kullanılmıyor. Komutlar `apps/web` içinde: `npm run dev` (http://localhost:5173), `npm run build` (`tsc -b && vite build`, çıktı `dist/`), `npm run lint`.
 - Bootstrap JS paketi `src/main.tsx` içinde yüklenir. `main.tsx` uygulamayı `<Provider store>` ile sarar.
-- Geliştirmede `/api` istekleri `vite.config.ts` proxy'siyle canlı API'ye gider. Üretimde `.env.production` içindeki `VITE_API_URL` kullanılır.
+- Geliştirmede `/api` istekleri `vite.config.ts` proxy'siyle yerel API'ye (`http://localhost:3000`) gider; başka adres için `API_PROXY` ortam değişkeni. Üretimde panel ve API aynı adrestedir (`.env.production`: `VITE_API_URL=/api/v1`).
 - **Veri katmanı (RTK):**
   - `src/store/index.ts`: store (`auth` dilimi + RTK Query `api` dilimi).
   - `src/store/apiSlice.ts`: tüm uç noktalar (`createApi`). Her uç nokta ilgili etiketleri (`providesTags`/`invalidatesTags`) taşır. Önbellek bir yıl tutulur (`keepUnusedDataFor`); sayfalar arası gezintide veri store'dan gelir, sunucuya istek gitmez. Sekme yenilenince store sıfırlanır ve veriler yeniden çekilir. Yazma işlemleri yalnızca etkilenen veriyi geçersiz kılar.
@@ -37,8 +37,7 @@ Monorepo: `apps/api` (NestJS), `apps/web` (web paneli: landing, işletme paneli,
 - Stil: Bootstrap sınıfları doğrudan JSX'te. Durum rozetleri renk + metin ile gösterilir. Tema `index.css` başındaki `:root` değişkenlerinde (altın `#f2c05d`, koyu lacivert `#15152e`); Bootstrap `primary` bu altına bağlıdır, `.text-bg-primary` ise "Bekliyor" sarısıyla karışmasın diye koyudur. Altın üzerinde yazı koyu olur, beyaz zeminde altın yazı için `--gold-text` kullanılır. Yazı tipleri `@fontsource` ile pakettedir (Roboto, başlıklarda Roboto Condensed). Landing sınıfları `.lp-*`, `.plan-card-*`, `.city-card`, `.rank-badge` `index.css` içinde.
 - Landing fotoğrafları `public/images/landing/` altında (Pexels lisansı). Dosya adının sonundaki sayı Pexels fotoğraf numarasıdır. Fotoğraflar temsilidir; platformdaki gerçek kuaförlerin işi gibi sunulmaz.
 - Grafik: `src/components/BarChart.tsx` tek seri, tek eksenli CSS çubuk grafik. Kütüphane yok.
-- `public/.htaccess`: SPA yönlendirmesi ve HTTP → HTTPS.
-- Yayın: `kuafor.trthabercanli.com` (API `api.sozcutvcanli.com` adresinde kalır). `npm run build` çıktısı (`dist/`) cPanel'de bu alan adının klasörüne, gizli `.htaccess` dosyasıyla birlikte yüklenir. Panel origin'i API'nin CORS listesinde tam olarak `https://` ile yer almalı: `CORS_ORIGINS` ortam değişkeni tanımlıysa o, değilse `apps/api/src/main.ts` içindeki varsayılan geçerlidir.
+- Yayın: `https://randevu.hakanegne.xyz`. Paneli ayrı bir sunucu değil, API'nin Node uygulaması sunar (`apps/api/src/web-panel.ts`): `dist/` yanındaki `web/` klasörü (`apps/web/dist` içeriği) varsa statik dosyalar + SPA yedeği. Aynı adres olduğu için CORS gerekmez. `public/.htaccess` yalnızca panel ayrı bir Apache klasörüne konursa gerekir; pakete girmez.
 - Bilinen eksikler: müşteri paneli yok (müşteri yalnızca mobilden kullanır). Kayıt ve onay bildirimleri e-posta ile gitmiyor (SMTP yok). Dükkan düzenleme ekranı var; kuaför kendi hizmetlerini düzenleyemez (yalnızca işletme sahibi). Ödeme takibi satırında rozet onay tarihini gösteriyor, ödeme dönemini değil.
 
 ## Mobil uygulama (`apps/mobile`)
@@ -89,15 +88,15 @@ Tüm komutlar `apps/api` klasöründe çalıştırılır.
 
 API'de lint ve test script'i yok. Bunlar eklenmeden komut uydurma.
 
-Yerel çalıştırma için `PORT` (varsayılan 3000), `DATABASE_URL` ve `JWT_ACCESS_SECRET` gerekir; `apps/api/.env` içinde tanımlanır. Yerelde veritabanına erişim yok (PostgreSQL cPanel'de); bu yüzden uçtan uca testler sunucuda yapılır. Yerel doğrulama için PGlite (`@electric-sql/pglite`) ile SQL dosyaları çalıştırılabilir.
+Yerel çalıştırma için `PORT` (varsayılan 3000), `DATABASE_URL` ve `JWT_ACCESS_SECRET` gerekir; `apps/api/.env` içinde tanımlanır. Yerel MariaDB: `C:\mariadb114`, port 3307 (`baslat.bat`, `durdur.bat`). Dosyalar `apps/api/db/` içinden yüklenir.
 
 ## Mimari (API)
 
 Global prefix `api/v1`. Varsayılan olarak tüm uç noktalar giriş ister; herkese açık olanlar `@Public()` ile işaretlenir.
 
 - `src/main.ts`: NestFactory, prefix, global `ValidationPipe` (`whitelist`, `forbidNonWhitelisted`, `transform`), `trust proxy`, `PORT` ile listen.
-- `src/database/`: `DatabaseService` tek bir `pg` Pool (max 5). `query(text, params)` ve `transaction(fn)`. ORM yok.
-- `src/common/`: `pg-errors.ts` (PostgreSQL kodları), `rate-limit.ts` (`@RateLimit` + `RateLimitGuard`, bellek içi), `ownership.ts` (kuaför/dükkan/işletme sahiplik kontrolleri, `VISIBLE_STYLIST_FROM/WHERE` ile müşteriye görünürlük), `audit.ts` (`AdminIslem` kaydı).
+- `src/database/`: `DatabaseService` tek bir `mysql2` havuzu (en fazla 5 bağlantı). `query(text, params)` ve `transaction(fn)`; `$1` yer tutucularını `?`'ye çevirir. ORM yok.
+- `src/common/`: `db-errors.ts` (MariaDB hata kodları), `json.ts` (`fromJson`: JSON kolonlarını açar), `rate-limit.ts` (`@RateLimit` + `RateLimitGuard`, bellek içi), `ownership.ts` (kuaför/dükkan/işletme sahiplik kontrolleri, `VISIBLE_STYLIST_FROM/WHERE` ile müşteriye görünürlük), `audit.ts` (`AdminIslem` kaydı).
 - `src/auth/`:
   - Access token: JWT, 15 dakika, payload `{ sub, role, email }`.
   - Refresh token: 48 byte rastgele, veritabanında SHA-256 hash, 30 gün, her yenilemede döner. İptal edilmiş token tekrar kullanılırsa kullanıcının tüm oturumları kapanır.
@@ -133,25 +132,22 @@ Route sırası önemli: `me` rotaları `:id` rotalarından önce tanımlanmalı.
 
 ## Veritabanı
 
-- PostgreSQL 10.23, cPanel'de. Bağlantı yalnızca `DATABASE_URL` ortam değişkeninde; koda, log'a veya sohbete yazılmaz.
-- Tablo ve kolon adları tırnaklı camelCase (`"Isletme"`, `"Dukkan"`, `"Stylist"`, `"sahipId"`). Sorgularda bu adları birebir tırnaklı yaz. Kullanıcı rolü kolonu `"rol"`.
+- **MariaDB 11.4** (cPanel; Aralık 2026'da PostgreSQL'den geçildi). Bağlantı yalnızca `DATABASE_URL` ortam değişkeninde; koda, log'a veya sohbete yazılmaz.
+- Tablo ve kolon adları tırnaklı camelCase (`"Isletme"`, `"Dukkan"`, `"Stylist"`, `"sahipId"`). Sorgularda bu adları birebir tırnaklı yaz. Kullanıcı rolü kolonu `"rol"`. Tablo adları Linux'ta büyük/küçük harfe duyarlıdır; yerel Windows'ta yanlış yazım hata vermez, dikkat.
+- Oturum ayarları (`database.service.ts`): `ANSI_QUOTES` (çift tırnaklı adlar), saat dilimi UTC, READ COMMITTED. Tarihler `DATETIME(3)` UTC tutulur.
+- MariaDB farkları: `UPDATE ... RETURNING` ve `FOR UPDATE OF` yok (UPDATE + SELECT; önce ayrı satır kilidi). `INSERT`/`DELETE ... RETURNING` var. Dizi parametresi yalnızca `IN ($1)` ile. Eşit değerlerde sıra belirsizdir; `ORDER BY` sonuna `id` ekle.
 - Güncel şema: `db/saas-schema.sql`. Tablolar: `Plan`, `Il`, `Ilce`, `User`, `Isletme`, `Dukkan`, `Stylist`, `Service`, `WorkingHours`, `TimeOff`, `Appointment`, `Review`, `DeviceToken`, `NotificationLog`, `RefreshToken`, `Odeme`, `AdminIslem`, `Ayar`.
-- Canlıda 81 il ve 973 ilçe yüklü. `saas-schema.sql` il ve ilçe eklemez; canlıdaki mevcut yedi ilçe eski id'leriyle (1-7) durur.
-- Kurulum dosyaları (`apps/api` altında; sırayla, elle, phpPgAdmin SQL penceresinde):
-  - `db/saas-reset.sql`: public şemadaki tüm tabloları siler. Geri alınamaz; bir kez.
+- Kurulum dosyaları (`apps/api` altında; phpMyAdmin > İçe Aktar). `node deploy/paketle.mjs` bunları iki dosyada birleştirir: `1-kurulum.sql` (schema + il-ilce), `2-ornek-veri.sql` (test-data + landing-reviews + bulk + bulk-city). Sıra:
+  - `db/saas-reset.sql`: projenin tüm tablolarını siler. Geri alınamaz; yalnızca baştan kurulumda.
   - `db/saas-schema.sql`: şema ve `Plan` tohumu.
   - `db/saas-test-data.sql`: test işletmeleri, kuaförler, randevular, ödemeler, havale ayarı (e-postalar `*@test.local`, şifre `Test1234!`).
   - `db/saas-landing-reviews.sql`: landing için test değerlendirmeleri.
-  - `db/saas-il-ilce.sql`: Türkiye'nin 81 il ve 973 ilçesi. Yalnızca `Il` ve `Ilce` tablolarına `INSERT` yapar, sayaçlara dokunmaz, tekrar çalıştırılabilir. `Il.id` plaka kodu, yeni ilçelerde `Ilce.id` = plaka * 1000 + sıra. Boş veritabanında `saas-test-data.sql` dosyasından sonra çalıştırılır.
+  - `db/saas-il-ilce.sql`: Türkiye'nin 81 il ve 973 ilçesi. Yalnızca `Il` ve `Ilce` tablolarına `INSERT` yapar, tekrar çalıştırılabilir. `Il.id` plaka kodu, ilçelerde `Ilce.id` = plaka * 1000 + sıra (test verisinin yedi ilçesi 1-7). Şemadan hemen sonra çalıştırılır.
   - `db/saas-bulk-test-data.sql` ve `db/saas-bulk-test-data-city.sql`: toplu test verisi (İstanbul, İzmir, Ankara). Her kayıt `bulk-*@test.local`. İlk dosya dükkanları rastgele ilçeye dağıtır; il/ilçe listesi yüklüyken yeniden çalıştırılırsa test dükkanları Türkiye'nin her yerine yayılır.
   - `db/saas-bulk-test-cleanup.sql`: yalnızca `bulk-*@test.local` kayıtlarını siler.
   - `db/saas-cleanup-keep-admin.sql`: admin, plan, havale ve il/ilçe dışındaki tüm veriyi siler. Geri alınamaz.
-- **phpPgAdmin kuralı:** SQL penceresi metni noktalı virgüllere göre böler. `DO $$ ... $$` blokları bu yüzden bozulur (`unterminated dollar-quoted string`). Dosyalarda `DO $$` kullanma; her ifade ayrı ve noktalı virgülle bitsin.
+- phpMyAdmin'de "kısmi içe aktarma" kapalı olmalı; dosyalar tek oturumda çalışır.
 - Plan fiyatları (`Plan.aylikUcret`) admin panelinden girilir; ücretli planlar için fiyat tanımlı olmadan onay yapılamaz. Test verisinde fiyat yoksa `Odeme` insert'i `NOT NULL` nedeniyle hata verir.
-- Yetki: uygulama kullanıcısı `sozcpdjd_usradm`. Yeni tablo veya sequence eklendiğinde şu yetki verilmezse `permission denied` hatası alınır:
-  `GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO sozcpdjd_usradm;`
-  `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sozcpdjd_usradm;`
-  (`saas-schema.sql` sonunda bu satırlar var.)
 - Eski tek salon şeması ve migration'lar kaldırıldı.
 
 ### Prisma kullanılmıyor (neden)
@@ -160,14 +156,16 @@ Prisma 5 denendi ve kaldırıldı: paylaşımlı hosting'de `prisma generate` (W
 
 ## Dağıtım (cPanel Node.js App)
 
-- Sunucu: Namecheap paylaşımlı hosting, Node 20.20.2. API alan adı `api.sozcutvcanli.com`, web paneli `kuafor.trthabercanli.com`. Yeni alt alan adında SSL, cPanel SSL/TLS Status ekranından AutoSSL ile alınır. Eski `panel.sozcutvcanli.com` kaldırıldı; `sozcutvcanli.com` alan adı API için gereklidir.
-- Uygulama kökü: `randevu-api`. Başlangıç dosyası: `dist/main.js`. Mod: Production.
-- Sunucuya yalnızca `dist/` ve `package.json` yüklenir. `src`, `node_modules`, `.env` yüklenmez. Yüklemeden önce sunucudaki `dist/` silinir.
+Adım adım kurulum ve güncelleme: `deploy/KURULUM.md`. Paket: `node deploy/paketle.mjs` → `deploy/cikti/` (git'e girmez).
+
+- Tek Node uygulaması, tek adres: `https://randevu.hakanegne.xyz` (panel kökte, API `/api/v1`). Eski `api.sozcutvcanli.com` ve `kuafor.trthabercanli.com` kullanılmıyor.
+- Uygulama kökü: ev klasöründe `randevu-app` (alan adı klasöründen ayrı). Başlangıç dosyası: `dist/main.js`. Mod: Production.
+- Sunucuya yalnızca `dist/`, `web/` ve `package.json` yüklenir. `src`, `node_modules`, `.env` yüklenmez. Güncellemede önce sunucudaki `dist/` ve `web/` silinir.
 - Bağımlılık değişince cPanel'den **Run NPM Install**, sonra **Restart**.
 - Ortam değişkenleri cPanel Node.js App ekranında: `DATABASE_URL`, `JWT_ACCESS_SECRET` (yoksa uygulama başlamaz), `CRON_SECRET` (hatırlatma için), isteğe bağlı `CORS_ORIGINS`. Havale bilgisi ortam değişkeni değil, admin panelinden yönetilir (`Ayar`). Değişiklik sonrası Restart.
-- Hatırlatma cron işi (cPanel Cron Jobs, 15 dakikada bir): `curl -X POST -H "x-cron-secret: <CRON_SECRET>" https://api.sozcutvcanli.com/api/v1/internal/reminders/run`. Kurulumu doğrulanmadı.
-- Hata ayıklama: `randevu-api/stderr.log`. Veritabanı hataları `code=` ile düşer (`28P01` şifre, `42501`/`permission denied` yetki). Bağlantı adresi log'a yazılmaz.
-- cPanel "check availability" hatası kök adreste (`/`) JSON 404 dönerse görülür; asıl kontrol `GET /api/v1/health` → `{"status":"ok","database":"ok"}`.
+- Hatırlatma cron işi (cPanel Cron Jobs, 15 dakikada bir): `curl -X POST -H "x-cron-secret: <CRON_SECRET>" https://randevu.hakanegne.xyz/api/v1/internal/reminders/run`. Kurulumu doğrulanmadı.
+- Hata ayıklama: `randevu-app/stderr.log`. Veritabanı hataları `code=` ile düşer (`ER_ACCESS_DENIED_ERROR` kullanıcı/şifre, `ER_BAD_DB_ERROR` veritabanı adı, `ECONNREFUSED` sunucu). Bağlantı adresi log'a yazılmaz.
+- Çalışma kontrolü: `GET /api/v1/health` → `{"status":"ok","database":"ok"}`.
 - Yeni API sürümü yayında değilse yeni uç noktalar 404 döner. Bu, yanlış yüklemenin ya da eski `dist/` kalmasının işaretidir.
 - Expo push, `exp.host`'a giden HTTPS çağrısı yapar; paylaşımlı hosting'de dış HTTPS erişimi olmalı.
 - Web paneli: `apps/web/dist/` (önce panel klasörü temizlenir, sonra yüklenir).
@@ -179,7 +177,7 @@ Tamamlanan:
 - API yeni şemaya uyarlandı ve canlıda doğrulandı (okuma, giriş, kısıtlar). Yazma akışları (kayıt, onay, ödeme, randevu onayı, düzenleme) canlıda test edildi.
 - Web paneli Redux Toolkit ile yeniden yazıldı. Önbellek davranışı canlıda doğrulandı.
 - Web paneli yeni tasarımla yayında: altın/lacivert tema, fotoğraflı landing (slider, galeri, müşteri yorumları, istatistik, ilk 10, şehir listeleri, planlar), solda görsel sağda form düzeninde kayıt sayfası.
-- Panel `kuafor.trthabercanli.com` adresine taşındı; SSL ve CORS canlıda doğrulandı, eski `panel.sozcutvcanli.com` kaldırıldı.
+- Proje MariaDB'ye ve `randevu.hakanegne.xyz` adresine uyarlandı (25 Aralık 2026). Yerelde eski sürümle karşılaştırıldı; canlıya kuruldu (sağlık kontrolü, herkese açık sayfalar ve API çalışıyor; panel girişi canlıda denenmedi). cPanel alan adı kökü `randevu-app` klasörünün kendisidir: dosyalar dışarıdan açılmasın diye oradaki `.htaccess` dosyasının sonunda `RedirectMatch 404 ^/(dist|web|tmp|node_modules|stderr\.log|package.*\.json)` var (silinmemeli). Telefonlardaki eski APK eski adrese bağlıdır, yeni APK derlenmeli.
 - 81 il ve 973 ilçe canlı veritabanına yüklendi; API canlıda Türkçe sıralı döndürüyor.
 - Veritabanında test verisi (İstanbul, İzmir, Ankara) yüklü. Test hesapları `@test.local`, şifre `Test1234!`: `admin@test.local`, `owner.gold@test.local`, `stylist.gold1@test.local`, `musteri1@test.local` (yalnızca mobil).
 

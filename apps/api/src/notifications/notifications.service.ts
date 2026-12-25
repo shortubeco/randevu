@@ -27,7 +27,7 @@ export class NotificationsService {
   async registerDevice(userId: number, token: string) {
     await this.db.query(
       `INSERT INTO "DeviceToken" ("userId", "expoPushToken") VALUES ($1, $2)
-       ON CONFLICT ("expoPushToken") DO UPDATE SET "userId" = EXCLUDED."userId"`,
+       ON DUPLICATE KEY UPDATE "userId" = VALUES("userId")`,
       [userId, token],
     );
     return { ok: true };
@@ -41,7 +41,7 @@ export class NotificationsService {
   // Okunmamış bildirim sayısı (mobil sekme rozeti).
   async unreadCount(userId: number) {
     const r = await this.db.query<{ adet: number }>(
-      `SELECT COUNT(*)::int AS adet FROM "NotificationLog" WHERE "userId" = $1 AND okundu = false`,
+      `SELECT COUNT(*) AS adet FROM "NotificationLog" WHERE "userId" = $1 AND okundu = false`,
       [userId],
     );
     return { adet: r.rows[0].adet };
@@ -59,7 +59,7 @@ export class NotificationsService {
   async listForUser(userId: number) {
     const r = await this.db.query(
       `SELECT id, tip, icerik, "createdAt" FROM "NotificationLog"
-       WHERE "userId" = $1 ORDER BY "createdAt" DESC LIMIT 50`,
+       WHERE "userId" = $1 ORDER BY "createdAt" DESC, id DESC LIMIT 50`,
       [userId],
     );
     return r.rows;
@@ -127,7 +127,7 @@ export class NotificationsService {
       `SELECT a.id, a."customerId", a.baslangic, sv.ad AS hizmet
        FROM "Appointment" a JOIN "Service" sv ON sv.id = a."serviceId"
        WHERE a.status = 'ONAYLANDI' AND a."deletedAt" IS NULL
-         AND a.baslangic > now() AND a.baslangic <= now() + interval '2 hours'
+         AND a.baslangic > now() AND a.baslangic <= now() + INTERVAL 2 HOUR
          AND NOT EXISTS (
            SELECT 1 FROM "NotificationLog" n WHERE n."randevuId" = a.id AND n.tip = 'HATIRLATMA'
          )`,

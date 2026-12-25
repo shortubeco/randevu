@@ -4,8 +4,8 @@
 Birden fazla kuaför işletmesinin (abonelik planlı) dükkanlarını, kuaförlerini ve hizmetlerini web panelinden yönettiği; müşterilerin mobil uygulamadan şehir ve ilçe seçerek randevu aldığı bir SaaS.
 
 ## Durum (son güncelleme: 2026-11-07)
-- **Web paneli** (`kuafor.trthabercanli.com`): landing, işletme kaydı, işletme paneli, platform admin paneli yayında. Altın/lacivert tema ve yeni kayıt sayfası canlıda. Eski `panel.sozcutvcanli.com` kaldırıldı, yönlendirme yok. Redux Toolkit (RTK Query) ile çalışıyor; sayfalar arası gezintide veri önbellekten gelir, sekme yenilenince sunucudan çekilir.
-- **API** (`api.sozcutvcanli.com`): SaaS şemasına uyarlandı, yayında. Landing yorumları ve Türkçe il/ilçe sıralaması canlıda. Okuma, giriş ve kısıtlar canlıda doğrulandı; yazma akışları canlıda test edildi.
+- **Web paneli** ve **API** (`https://randevu.hakanegne.xyz`, API `/api/v1`): Aralık 2026'da PostgreSQL'den MariaDB'ye geçirildi ve tek adreste birleştirildi. Yerelde denendi: eski ve yeni sürüm aynı veriyle karşılaştırıldı, panel ekranları açıldı. 25 Aralık 2026'da canlıya kuruldu (`deploy/KURULUM.md`).
+- Aşağıdaki "canlıda doğrulandı" notları eski adreslere (`kuafor.trthabercanli.com`, `api.sozcutvcanli.com`) aittir; bu adresler artık kullanılmıyor.
 - **Veritabanı:** SaaS şeması kuruldu. 81 il ve 973 ilçe yüklü. Test verisi (İstanbul, İzmir, Ankara; yaklaşık 5000 randevu) yüklü. Tüm test hesapları `@test.local`.
 - **Mobil uygulama** (`apps/mobile`): Yeni API'ye uyarlandı (dükkan seçimi, `shopId` ile kuaförler, yeni randevu akışı). Önceki sürüm Android APK ile telefonda kuruldu; müşteri girişi cihazda doğrulandı. Tasarım web paneliyle aynı temaya geçirildi, şehir ve ilçe seçimi aramalı açılır liste oldu; bu sürümün APK'sı henüz derlenmedi. Dükkan → randevu akışı cihazda henüz uçtan uca denenmedi.
 - Landing'de ilk 10 kuaför, İstanbul, İzmir, Ankara şehir listeleri (en az 3 değerlendirmesi olan kuaförler) ve müşteri yorumları gösteriliyor.
@@ -92,9 +92,9 @@ Birden fazla kuaför işletmesinin (abonelik planlı) dükkanlarını, kuaförle
 - **Onay:** Yönetici onaylar. Kuaför işletme sahibi tarafından eklenir.
 - **Dil:** Türkçe + İngilizce (web ve mobil).
 - **Hosting:** Namecheap paylaşımlı hosting, cPanel. Railway/Render/VPS kullanılmıyor.
-- **Alan adları:** Web paneli `kuafor.trthabercanli.com`, API `api.sozcutvcanli.com`. Android paket adı (`com.sozcutvcanli.randevu`) değişmez.
+- **Alan adları:** Site, panel ve API tek adreste: `randevu.hakanegne.xyz`. Android paket adı (`com.sozcutvcanli.randevu`) değişmez.
 - **Görsel kimlik:** Altın `#F2C05D` ve koyu lacivert; başlıklarda Roboto Condensed. Web ve mobil aynı temayı kullanır. Fotoğraflar Pexels lisansıyla ve temsilîdir, platformdaki kuaförlerin işi gibi sunulmaz.
-- **Veritabanı:** PostgreSQL 10.23 (cPanel). Şema dosyaları elle uygulanır; phpPgAdmin'de `DO $$` blokları kullanılmaz.
+- **Veritabanı:** MariaDB 11.4 (cPanel). Şema dosyaları phpMyAdmin ile yüklenir.
 - **Bildirim kanalı:** Uygulama içi bildirim, sekme rozeti ve Expo push. SMS yok.
 - **Mobil dağıtım:** Android için EAS ile APK. Mağaza yayını henüz yok.
 - **Web panel önbellek:** Gezintide veri store'dan; sekme yenilenince sunucudan. Yazma işlemleri yalnızca etkilenen veriyi yeniler.

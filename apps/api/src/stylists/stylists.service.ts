@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { DatabaseService } from '../database/database.service';
-import { pgCode, UNIQUE_VIOLATION } from '../common/pg-errors';
+import { dbCode, UNIQUE_VIOLATION } from '../common/db-errors';
 import {
   assertDukkanOwnedBy,
   assertStylistOwnedBy,
@@ -24,8 +24,8 @@ import {
 
 const VISIBLE_STYLIST_COLUMNS = `s.id, u.ad, u.soyad, s.bio, s."photoUrl", s."slotDakika",
   s."dukkanId", d.ad AS "dukkanAd", i.id AS "isletmeId", i.ad AS "isletmeAd",
-  (SELECT ROUND(AVG(r.puan), 1)::float8 FROM "Review" r WHERE r."stylistId" = s.id) AS ortalama,
-  (SELECT COUNT(*)::int FROM "Review" r WHERE r."stylistId" = s.id) AS adet`;
+  (SELECT ROUND(AVG(r.puan), 1) FROM "Review" r WHERE r."stylistId" = s.id) AS ortalama,
+  (SELECT COUNT(*) FROM "Review" r WHERE r."stylistId" = s.id) AS adet`;
 
 @Injectable()
 export class StylistsService {
@@ -41,7 +41,7 @@ export class StylistsService {
        FROM ${VISIBLE_STYLIST_FROM}
        JOIN "User" u ON u.id = s."userId"
        WHERE s."dukkanId" = $1 AND ${VISIBLE_STYLIST_WHERE}
-       ORDER BY u.ad`,
+       ORDER BY u.ad, s.id`,
       [shopId],
     );
     return r.rows;
@@ -62,7 +62,7 @@ export class StylistsService {
   async servicesVisible(id: number) {
     await this.findVisible(id);
     const r = await this.db.query(
-      `SELECT sv.id, sv.ad, sv."sureDk", sv.fiyat::float8 AS fiyat
+      `SELECT sv.id, sv.ad, sv."sureDk", sv.fiyat
        FROM "Service" sv
        WHERE sv."stylistId" = $1 AND sv.aktif AND sv."deletedAt" IS NULL
        ORDER BY sv.ad`,
@@ -86,15 +86,18 @@ export class StylistsService {
   }
 
   async updateOwnProfile(userId: number, dto: UpdateOwnStylistDto) {
-    const r = await this.db.query(
+    await this.db.query(
       `UPDATE "Stylist" SET
          bio = COALESCE($2, bio),
          "photoUrl" = COALESCE($3, "photoUrl"),
          "slotDakika" = COALESCE($4, "slotDakika"),
          "updatedAt" = now()
-       WHERE "userId" = $1 AND "deletedAt" IS NULL
-       RETURNING id, bio, "photoUrl", "slotDakika"`,
+       WHERE "userId" = $1 AND "deletedAt" IS NULL`,
       [userId, dto.bio ?? null, dto.photoUrl ?? null, dto.slotDakika ?? null],
+    );
+    const r = await this.db.query(
+      `SELECT id, bio, "photoUrl", "slotDakika" FROM "Stylist" WHERE "userId" = $1 AND "deletedAt" IS NULL`,
+      [userId],
     );
     if (!r.rows[0]) throw new NotFoundException('Kuaför kaydı bulunamadı');
     return r.rows[0];
@@ -111,7 +114,7 @@ export class StylistsService {
          JOIN "Dukkan" d ON d.id = s."dukkanId"
          JOIN "Isletme" i ON i.id = d."isletmeId"
        WHERE i."sahipId" = $1 AND s."deletedAt" IS NULL AND d."deletedAt" IS NULL
-       ORDER BY d.id, u.ad`,
+       ORDER BY d.id, u.ad, s.id`,
       [userId],
     );
     return r.rows;
@@ -125,10 +128,11 @@ export class StylistsService {
     try {
       return await this.db.transaction(async (client) => {
         const sql: Sql = (t, p) => client.query(t, p);
+        await sql(`SELECT id FROM "Isletme" WHERE "sahipId" = $1 FOR UPDATE`, [userId]);
         const lock = await sql(
           `SELECT i.id, p."maxKuaforDukkan" FROM "Isletme" i
              JOIN "Plan" p ON p.kod = i."planKod"
-           WHERE i."sahipId" = $1 FOR UPDATE OF i`,
+           WHERE i."sahipId" = $1`,
           [userId],
         );
         if (!lock.rows[0]) throw new NotFoundException('İşletme bulunamadı');
@@ -137,7 +141,7 @@ export class StylistsService {
         const max: number | null = lock.rows[0].maxKuaforDukkan;
         if (max !== null) {
           const c = await sql(
-            `SELECT COUNT(*)::int AS n FROM "Stylist" WHERE "dukkanId" = $1 AND "deletedAt" IS NULL`,
+            `SELECT COUNT(*) AS n FROM "Stylist" WHERE "dukkanId" = $1 AND "deletedAt" IS NULL`,
             [dto.shopId],
           );
           if (c.rows[0].n >= max) {
@@ -158,7 +162,7 @@ export class StylistsService {
         return { id: s.rows[0].id, userId: u.rows[0].id };
       });
     } catch (err) {
-      if (pgCode(err) === UNIQUE_VIOLATION) {
+      if (dbCode(err) === UNIQUE_VIOLATION) {
         throw new ConflictException('Bu e-posta ile kayıtlı bir hesap var');
       }
       throw err;
@@ -219,7 +223,7 @@ export class StylistsService {
           ],
         );
       } catch (err) {
-        if (pgCode(err) === UNIQUE_VIOLATION) {
+        if (dbCode(err) === UNIQUE_VIOLATION) {
           throw new ConflictException('Bu e-posta ile kayıtlı bir hesap var');
         }
         throw err;
@@ -266,7 +270,7 @@ export class StylistsService {
   async listServicesOwned(userId: number, stylistId: number) {
     await assertStylistOwnedBy(this.sql, stylistId, userId);
     const r = await this.db.query(
-      `SELECT id, ad, "sureDk", fiyat::float8 AS fiyat, aktif
+      `SELECT id, ad, "sureDk", fiyat, aktif
        FROM "Service" WHERE "stylistId" = $1 AND "deletedAt" IS NULL ORDER BY ad`,
       [stylistId],
     );
@@ -278,18 +282,19 @@ export class StylistsService {
     return this.db.transaction(async (client) => {
       const sql: Sql = (t, p) => client.query(t, p);
       await assertStylistOwnedBy(sql, stylistId, userId);
+      await sql(`SELECT id FROM "Stylist" WHERE id = $1 FOR UPDATE`, [stylistId]);
       const lock = await sql(
         `SELECT s.id, p."maxHizmetKuafor" FROM "Stylist" s
            JOIN "Dukkan" d ON d.id = s."dukkanId"
            JOIN "Isletme" i ON i.id = d."isletmeId"
            JOIN "Plan" p ON p.kod = i."planKod"
-         WHERE s.id = $1 FOR UPDATE OF s`,
+         WHERE s.id = $1`,
         [stylistId],
       );
       const max: number | null = lock.rows[0].maxHizmetKuafor;
       if (max !== null) {
         const c = await sql(
-          `SELECT COUNT(*)::int AS n FROM "Service" WHERE "stylistId" = $1 AND "deletedAt" IS NULL`,
+          `SELECT COUNT(*) AS n FROM "Service" WHERE "stylistId" = $1 AND "deletedAt" IS NULL`,
           [stylistId],
         );
         if (c.rows[0].n >= max) {
@@ -299,7 +304,7 @@ export class StylistsService {
       const r = await sql(
         `INSERT INTO "Service" ("stylistId", ad, "sureDk", fiyat, "updatedAt")
          VALUES ($1, $2, $3, $4, now())
-         RETURNING id, ad, "sureDk", fiyat::float8 AS fiyat, aktif`,
+         RETURNING id, ad, "sureDk", fiyat, aktif`,
         [stylistId, dto.ad, dto.sureDk, dto.fiyat],
       );
       return r.rows[0];
@@ -308,16 +313,19 @@ export class StylistsService {
 
   async updateService(userId: number, serviceId: number, dto: UpdateServiceDto) {
     await this.assertServiceOwned(userId, serviceId);
-    const r = await this.db.query(
+    await this.db.query(
       `UPDATE "Service" SET
          ad = COALESCE($2, ad),
          "sureDk" = COALESCE($3, "sureDk"),
          fiyat = COALESCE($4, fiyat),
          aktif = COALESCE($5, aktif),
          "updatedAt" = now()
-       WHERE id = $1
-       RETURNING id, ad, "sureDk", fiyat::float8 AS fiyat, aktif`,
+       WHERE id = $1`,
       [serviceId, dto.ad ?? null, dto.sureDk ?? null, dto.fiyat ?? null, dto.aktif ?? null],
+    );
+    const r = await this.db.query(
+      `SELECT id, ad, "sureDk", fiyat, aktif FROM "Service" WHERE id = $1`,
+      [serviceId],
     );
     return r.rows[0];
   }
